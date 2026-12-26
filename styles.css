@@ -1,0 +1,80 @@
+:root {
+  --bg: #eef1f4; --card: #fff; --ink: #15202b; --soft: #52606d; --line: #cfd6dd;
+  --accent: #1c4f8c; --on-accent: #fff; --danger: #b3201b; --on-danger: #fff;
+  --warn-bg: #fff0cc; --warn-ink: #5c3d00;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #10161c; --card: #1a222b; --ink: #edf1f5; --soft: #a9b5c1; --line: #35414d;
+    --accent: #9cc4f5; --on-accent: #0d1b2a; --danger: #ff8d84; --on-danger: #2b0503;
+    --warn-bg: #40300c; --warn-ink: #ffe2a0;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 1.0625rem/1.45 -apple-system, system-ui, "Segoe UI", sans-serif;
+  padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+}
+header, main { max-width: 34rem; margin: 0 auto; padding: 0 1rem; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 1rem; padding-top: calc(1rem + env(safe-area-inset-top)); }
+h1 { font-size: 1.5rem; margin: 0; }
+h2 { font-size: 1.125rem; margin: 0 0 .5rem; }
+h3 { font-size: 1rem; margin: 1.25rem 0 .25rem; }
+p { margin: 0 0 .75rem; }
+#status, #pulse-info, #q-count, #sos-loc, #sms-help, .legal, dt, .unit { color: var(--soft); }
+#status { margin: 0; }
+main { display: grid; gap: .75rem; margin-top: 1rem; }
+main > * { min-width: 0; }
+section { background: var(--card); border-radius: 14px; padding: 1.125rem; }
+.banner { background: var(--warn-bg); color: var(--warn-ink); border-radius: 14px; padding: .75rem 1.125rem; margin: 0; }
+.legal { font-size: .9375rem; padding: 0 .25rem; }
+
+.reading { margin: 0; display: flex; align-items: baseline; gap: .5rem; }
+#bpm { font-size: 5.5rem; line-height: 1; font-weight: 650; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+progress { width: 100%; height: .5rem; margin-bottom: .75rem; accent-color: var(--accent); }
+
+.activity { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; margin: 0; }
+dd { margin: 0; font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+button, .button {
+  display: block; width: 100%; min-height: 3rem; padding: .625rem 1rem; margin-top: .5rem;
+  font: inherit; font-weight: 600; text-align: center; text-decoration: none; cursor: pointer;
+  color: var(--accent); background: transparent; border: 1.5px solid var(--accent); border-radius: 12px;
+}
+button:active, .button:active { opacity: .7; }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+h2:focus { outline: none; }
+.primary { background: var(--accent); color: var(--on-accent); }
+.danger { background: var(--danger); border-color: var(--danger); color: var(--on-danger); }
+.plain { border-color: transparent; }
+.danger-text { color: var(--danger); }
+
+.bar { position: fixed; inset: auto 0 0; background: var(--bg); border-top: 1px solid var(--line); padding: .25rem 1rem calc(.75rem + env(safe-area-inset-bottom)); }
+.bar button { max-width: 32rem; margin-inline: auto; margin-top: .5rem; }
+
+#history { list-style: none; margin: 0; padding: 0; }
+#history li { display: flex; justify-content: space-between; gap: 1rem; padding: .625rem 0; border-bottom: 1px solid var(--line); }
+#history time { color: var(--soft); white-space: nowrap; }
+
+summary { font-weight: 600; font-size: 1.125rem; cursor: pointer; min-height: 1.75rem; }
+label { display: block; margin-top: 1rem; }
+input:not([type=checkbox]) {
+  display: block; width: 100%; min-height: 3rem; margin-top: .25rem; padding: .5rem .75rem;
+  font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--soft); border-radius: 10px;
+}
+.check { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; }
+.check input { width: 1.375rem; height: 1.375rem; accent-color: var(--accent); }
+#form-msg { margin: .75rem 0 0; }
+
+dialog {
+  width: min(32rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto;
+  border: 0; border-radius: 18px; padding: 1.375rem; background: var(--card); color: var(--ink);
+}
+dialog::backdrop { background: rgb(0 0 0 / .55); }
+dialog h2 { font-size: 1.375rem; line-height: 1.3; }
+.answers { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; margin-top: 1.25rem; }
+.answers button { min-height: 4.5rem; font-size: 1.375rem; }
+.message { background: var(--bg); border-radius: 10px; padding: .75rem; overflow-wrap: anywhere; user-select: text; }
