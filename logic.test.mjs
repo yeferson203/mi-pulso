@@ -1,7 +1,7 @@
 // Ejecutar con: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePacket, classify, triage, cleanPhone, buildMessage, smsLink, START_PULSE, STOP_PULSE } from './logic.js';
+import { parsePacket, classify, triage, cleanPhone, buildMessage, smsLink, START_PULSE, STOP_PULSE, GET_ACTIVITY, notification, chunks, parseAnswer, QUESTIONS } from './logic.js';
 
 const hex = (s) => Uint8Array.from(s.replace(/\s/g, '').match(/../g), (h) => parseInt(h, 16));
 
@@ -27,6 +27,23 @@ test('respeta el desplazamiento del búfer de Bluetooth', () => {
 test('las órdenes son exactamente las probadas en el reloj', () => {
   assert.deepEqual(START_PULSE, hex('CD0006120118000101'));
   assert.deepEqual(STOP_PULSE, hex('CD0006120118000100'));
+});
+
+test('pide los pasos y arma notificaciones con el formato de Gadgetbridge', () => {
+  assert.deepEqual(GET_ACTIVITY, hex('CD0006150106000101'));
+  assert.deepEqual(notification('Sí'), hex('CD000C1201120007 010000 53C3AD 20'));
+  const long = notification('a'.repeat(300));
+  assert.equal((long[1] << 8) | long[2], long.length - 3);
+  const parts = chunks(long);
+  assert.ok(parts.every((p) => p.length <= 20));
+  assert.deepEqual(Uint8Array.from(parts.flatMap((p) => [...p])), long);
+  assert.ok(QUESTIONS.every((q) => q.short));
+});
+
+test('entiende sí y no, y duda ante lo demás', () => {
+  for (const s of ['Sí', 'si.', 'Sí, señor', 'claro que sí', 'sí me duele']) assert.equal(parseAnswer(s), true, s);
+  for (const s of ['No', 'no no', 'No, gracias', 'para nada']) assert.equal(parseAnswer(s), false, s);
+  for (const s of ['no puedo respirar', 'no sé', 'sí no', 'claro que no', 'siempre', 'nosotros', '', 'me duele']) assert.equal(parseAnswer(s), null, s);
 });
 
 test('clasifica el pulso en los límites', () => {

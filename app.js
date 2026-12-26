@@ -1,7 +1,7 @@
 import {
-  SERVICE, TX, RX, START_PULSE, STOP_PULSE, DEFAULTS, QUESTIONS,
-  parsePacket, classify, triage, cleanPhone, buildMessage, smsLink,
-} from './logic.js';
+  SERVICE, TX, RX, START_PULSE, STOP_PULSE, GET_ACTIVITY, DEFAULTS, QUESTIONS,
+  notification, chunks, parseAnswer, parsePacket, classify, triage, cleanPhone, buildMessage, smsLink,
+} from './logic.js?v=2';
 
 const $ = (id) => document.getElementById(id);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -40,16 +40,39 @@ function handlePacket(bytes) {
   const p = parsePacket(bytes);
   if (p?.type === 'pulse') onPulse?.(p.bpm);
   if (p?.type === 'activity') {
-    for (const k of ['steps', 'meters', 'kcal']) $(k).textContent = p[k].toLocaleString('es');
+    const entry = { ...p, at: Date.now() };
+    if (!demo) save('activity', entry);
+    renderActivity(entry);
   }
 }
 
-async function send(bytes) {
-  if (demo) return;
-  if (!tx) throw new Error('El reloj se desconectó.');
-  if (tx.writeValueWithResponse) await tx.writeValueWithResponse(bytes);
-  else await tx.writeValue(bytes);
+function renderActivity(a) {
+  // Los datos de otro día no se muestran como si fueran de hoy.
+  const today = new Date().toLocaleDateString('sv');
+  const valid = a && (demo || a.date === today);
+  for (const k of ['steps', 'meters', 'kcal']) $(k).textContent = valid ? a[k].toLocaleString('es') : '--';
+  $('activity-info').textContent = valid
+    ? `Actualizado a las ${clock(a.at)}.`
+    : tx ? 'Esperando al reloj. Si no aparece, camina un poco con el reloj puesto.' : 'Aparecerá cuando el reloj envíe los datos.';
 }
+
+// Bluetooth solo admite un envío a la vez: las órdenes hacen fila.
+let queue = Promise.resolve();
+function send(bytes) {
+  if (demo) return Promise.resolve();
+  const job = queue.then(async () => {
+    for (const part of chunks(bytes)) {
+      if (!tx) throw new Error('El reloj se desconectó.');
+      if (tx.writeValueWithResponse) await tx.writeValueWithResponse(part);
+      else await tx.writeValue(part);
+    }
+  });
+  queue = job.catch(() => {});
+  return job;
+}
+
+const requestActivity = () => { if (tx) send(GET_ACTIVITY).catch(console.warn); };
+const showOnWatch = (text) => { if (tx && settings.watch) send(notification(text)).catch(console.warn); };
 
 function onDisconnect() {
   tx = null;
@@ -80,6 +103,8 @@ async function connect() {
     });
     await rx.startNotifications();
     tx = await service.getCharacteristic(TX);
+    renderActivity(load('activity', null));
+    requestActivity();
   } catch (e) {
     try { device?.gatt.disconnect(); } catch { /* ya estaba desconectado */ }
     device = null; // permite elegir de nuevo
@@ -116,7 +141,7 @@ function toggleDemo() {
   clearInterval(demoTimer);
   last = null;
   $('bpm').textContent = '--';
-  for (const k of ['steps', 'meters', 'kcal']) $(k).textContent = '--';
+  renderActivity(demo ? null : load('activity', null));
   if (demo) {
     handlePacket(Uint8Array.of(0xcd, 0, 0x11, 0x15, 1, 0x0c, 0, 0x0c, 0x35, 0x9a, 0, 0, 1, 0xd2, 0, 0, 1, 0x46, 0, 9));
     demoTimer = setInterval(() => {
@@ -191,6 +216,7 @@ async function measure() {
     $('progress').hidden = true;
     $('progress').value = 0;
     renderConnection();
+    requestActivity();
   }
   if (openQuestions && !$('sos-dialog').open && !$('ask-dialog').open) startQuestions();
 }
@@ -203,18 +229,66 @@ const describe = (bpm) => ({
 // ---------- Preguntas de síntomas ----------
 let answers = {};
 let step = 0;
+let pendingResult = null; // se guarda al cerrar, por si se corrige una respuesta
 
 function prepareVoice() {
   // iOS solo deja hablar si la voz se activó con un toque.
   if (settings.voice && window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(''));
 }
-function say(text) {
-  if (!window.speechSynthesis) return;
-  speechSynthesis.cancel();
-  if (!settings.voice) return;
+/** Lee el texto y llama a done una sola vez al terminar (o si la voz falla). */
+function say(text, done = () => {}) {
+  window.speechSynthesis?.cancel();
+  if (!settings.voice || !window.speechSynthesis) { done(); return; }
+  let called = false;
+  const finish = () => { if (!called) { called = true; clearTimeout(timer); done(); } };
+  const timer = setTimeout(finish, 3000 + text.length * 100);
   const u = new SpeechSynthesisUtterance(text);
   u.lang = 'es-CO';
+  u.onend = u.onerror = finish;
   speechSynthesis.speak(u);
+}
+
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recognizer = null;
+let listenId = 0; // cambia al pasar de pregunta: anula lo que se escuchó antes
+
+function stopListening() {
+  listenId += 1;
+  const r = recognizer;
+  recognizer = null;
+  try { r?.abort(); } catch { /* ya había terminado */ }
+}
+
+function listen() {
+  stopListening();
+  if (!settings.listen) return;
+  if (!Recognition) { $('voice-state').textContent = 'Este navegador no reconoce la voz. Usa los botones.'; return; }
+  const id = listenId;
+  const finish = (message) => {
+    if (id !== listenId) return;
+    clearTimeout(timer);
+    stopListening();
+    $('voice-state').textContent = message;
+  };
+  // En algunos navegadores el micrófono nunca responde ni da error.
+  const timer = setTimeout(() => finish('No te escuché. Toca Sí o No, o inténtalo otra vez.'), 9000);
+  const r = new Recognition();
+  recognizer = r;
+  r.lang = 'es-CO';
+  r.onresult = (e) => {
+    const yes = parseAnswer(e.results[0][0].transcript);
+    if (yes === null) { finish('No entendí. Di solo «sí» o «no», o toca un botón.'); return; }
+    if (id !== listenId) return;
+    finish(`Entendí: ${yes ? 'sí' : 'no'}.`);
+    const now = listenId;
+    setTimeout(() => { if (now === listenId) answer(yes); }, 1200);
+  };
+  r.onerror = (e) => finish(e.error === 'no-speech'
+    ? 'No te escuché. Toca Sí o No, o inténtalo otra vez.'
+    : 'No se pudo usar el micrófono. Toca Sí o No.');
+  r.onend = () => finish('No te escuché. Toca Sí o No, o inténtalo otra vez.');
+  $('voice-state').textContent = 'Escuchando… Di «sí» o «no».';
+  try { r.start(); } catch { finish('No se pudo usar el micrófono. Toca Sí o No.'); }
 }
 
 /** Pulso reciente: una lectura de hace más de 10 minutos ya no orienta. */
@@ -223,18 +297,34 @@ const recentBpm = () => (last && Date.now() - last.at < 600000 ? last.bpm : 0);
 function startQuestions() {
   answers = {};
   step = 0;
-  $('q-step').hidden = false;
-  $('q-result').hidden = true;
+  pendingResult = null;
   $('ask-dialog').showModal();
   showQuestion();
 }
 function showQuestion() {
+  stopListening();
+  $('q-step').hidden = false;
+  $('q-result').hidden = true;
+  $('back').hidden = step === 0;
+  $('listen').hidden = !settings.listen || !Recognition;
+  $('voice-state').textContent = '';
   $('q-count').textContent = `Pregunta ${step + 1} de ${QUESTIONS.length}`;
   $('q-text').textContent = QUESTIONS[step].text;
   $('q-text').focus();
-  say(QUESTIONS[step].text);
+  showOnWatch(`${step + 1}/${QUESTIONS.length} ${QUESTIONS[step].short}`);
+  const id = listenId;
+  say(QUESTIONS[step].text, () => setTimeout(() => {
+    if (id === listenId && $('ask-dialog').open) listen();
+  }, 300));
+}
+function goBack() {
+  step -= 1;
+  delete answers[QUESTIONS[step].id];
+  pendingResult = null;
+  showQuestion();
 }
 function answer(yes) {
+  stopListening();
   const q = QUESTIONS[step];
   answers[q.id] = yes;
   step += 1;
@@ -250,8 +340,16 @@ function showResult() {
   $('r-text').textContent = r.text;
   $('r-sos').hidden = r.level !== 'urgent' && r.level !== 'today';
   $('r-title').focus();
+  $('back').hidden = false;
   say(`${r.title}. ${r.text}`);
-  record({ result: r.title });
+  showOnWatch(r.title);
+  pendingResult = r.title;
+}
+function closeQuestions() {
+  stopListening();
+  window.speechSynthesis?.cancel();
+  if (pendingResult) record({ result: pendingResult });
+  pendingResult = null;
 }
 
 // ---------- Pedir ayuda ----------
@@ -260,6 +358,7 @@ let sosRequest = 0;
 function openSos() {
   const id = ++sosRequest;
   if ($('ask-dialog').open) $('ask-dialog').close();
+  closeQuestions();
   const bpm = demo ? 0 : recentBpm();
   const phone = cleanPhone(settings.phone);
   const fill = (coords) => {
@@ -326,7 +425,7 @@ function renderHistory() {
 function fillForm() {
   const f = $('form').elements;
   for (const k of ['phone', 'emergency', 'low', 'high']) f[k].value = settings[k];
-  f.voice.checked = settings.voice;
+  for (const k of ['voice', 'listen', 'watch']) f[k].checked = settings[k];
 }
 
 function saveSettings(e) {
@@ -343,7 +442,7 @@ function saveSettings(e) {
   else if (f.phone.value.trim() && phone.length < 7) error = 'Revisa el teléfono de tu contacto: parece incompleto.';
   else if (!emergency) error = 'Escribe un número de emergencias.';
   if (error) { $('form-msg').textContent = error; return; }
-  settings = { low, high, phone, emergency, voice: f.voice.checked };
+  settings = { low, high, phone, emergency, voice: f.voice.checked, listen: f.listen.checked, watch: f.watch.checked };
   save('settings', settings);
   fillForm();
   $('form-msg').textContent = 'Ajustes guardados.';
@@ -366,10 +465,23 @@ $('clear').onclick = () => {
   save('history', history);
   renderHistory();
 };
-for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();
-$('ask-dialog').addEventListener('close', () => window.speechSynthesis?.cancel());
-window.addEventListener('pagehide', () => { if (measuring) send(STOP_PULSE).catch(() => {}); });
+for (const b of document.querySelectorAll('[data-close]')) {
+  b.onclick = () => {
+    const dialog = b.closest('dialog');
+    dialog.close();
+    if (dialog.id === 'ask-dialog') closeQuestions();
+  };
+}
+$('back').onclick = goBack;
+$('listen').onclick = () => { window.speechSynthesis?.cancel(); listen(); };
+// También al cerrar con la tecla Escape o el gesto de volver.
+$('ask-dialog').addEventListener('close', () => { if (!$('ask-dialog').open) closeQuestions(); });
+window.addEventListener('pagehide', () => {
+  closeQuestions();
+  if (measuring) send(STOP_PULSE).catch(() => {});
+});
 
 fillForm();
 renderHistory();
+renderActivity(load('activity', null));
 renderConnection();

@@ -4,9 +4,26 @@ export const SERVICE = '6e400801-b5a3-f393-e0a9-e50e24dcca9d';
 export const TX = '6e400002-b5a3-f393-e0a9-e50e24dcca9d';
 export const RX = '6e400003-b5a3-f393-e0a9-e50e24dcca9d';
 
-// Las únicas órdenes que la app envía al reloj.
-export const START_PULSE = Uint8Array.of(0xcd, 0, 6, 0x12, 1, 0x18, 0, 1, 1);
-export const STOP_PULSE = Uint8Array.of(0xcd, 0, 6, 0x12, 1, 0x18, 0, 1, 0);
+/** Arma una orden: cabecera, longitud, grupo, orden, longitud de los datos y datos. */
+function command(group, id, data) {
+  const n = data.length;
+  return Uint8Array.of(0xcd, (n + 5) >> 8, (n + 5) & 255, group, 1, id, n >> 8, n & 255, ...data);
+}
+
+// Las únicas órdenes que la app envía al reloj, además de notification().
+export const START_PULSE = command(0x12, 0x18, [1]);
+export const STOP_PULSE = command(0x12, 0x18, [0]);
+export const GET_ACTIVITY = command(0x15, 0x06, [1]);
+
+/** Mensaje de texto en la pantalla del reloj (icono de SMS). */
+export const notification = (text) => command(0x12, 0x12, [1, 0, 0, ...new TextEncoder().encode(text), 0x20]);
+
+/** El reloj recibe como máximo 20 bytes por envío. */
+export function chunks(bytes, size = 20) {
+  const out = [];
+  for (let i = 0; i < bytes.length; i += size) out.push(bytes.slice(i, i + size));
+  return out;
+}
 
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -29,7 +46,7 @@ export function parsePacket(b) {
   return null;
 }
 
-export const DEFAULTS = { low: 50, high: 100, phone: '', emergency: '123', voice: true };
+export const DEFAULTS = { low: 50, high: 100, phone: '', emergency: '123', voice: true, listen: true, watch: true };
 
 // Límites fijos: se avisa aunque el usuario haya ampliado su rango.
 const VERY_LOW = 40;
@@ -46,14 +63,25 @@ export function classify(bpm, { low, high } = DEFAULTS) {
 }
 
 export const QUESTIONS = [
-  { id: 'chest', red: true, text: '¿Tienes dolor o presión en el pecho, o un dolor que se va al brazo, la espalda, el cuello o la mandíbula?' },
-  { id: 'breath', red: true, text: '¿Te cuesta respirar estando quieto?' },
-  { id: 'faint', red: true, text: '¿Te desmayaste o sientes que te vas a desmayar?' },
-  { id: 'neuro', red: true, text: '¿Tienes confusión, debilidad en un lado del cuerpo, la cara caída o dificultad para hablar?' },
-  { id: 'palpitations', text: '¿Sientes mareo, o el corazón muy rápido o irregular?' },
-  { id: 'fever', text: '¿Tienes fiebre, vómito, diarrea o te sientes deshidratado?' },
-  { id: 'exercise', text: '¿Hiciste ejercicio o un esfuerzo fuerte en los últimos 15 minutos?' },
+  { id: 'chest', short: '¿Dolor o presión en el pecho?', red: true, text: '¿Tienes dolor o presión en el pecho, o un dolor que se va al brazo, la espalda, el cuello o la mandíbula?' },
+  { id: 'breath', short: '¿Te cuesta respirar?', red: true, text: '¿Te cuesta respirar estando quieto?' },
+  { id: 'faint', short: '¿Desmayo o casi desmayo?', red: true, text: '¿Te desmayaste o sientes que te vas a desmayar?' },
+  { id: 'neuro', short: '¿Confusión, debilidad o habla rara?', red: true, text: '¿Tienes confusión, debilidad en un lado del cuerpo, la cara caída o dificultad para hablar?' },
+  { id: 'palpitations', short: '¿Mareo o corazón irregular?', text: '¿Sientes mareo, o el corazón muy rápido o irregular?' },
+  { id: 'fever', short: '¿Fiebre, vómito o diarrea?', text: '¿Tienes fiebre, vómito, diarrea o te sientes deshidratado?' },
+  { id: 'exercise', short: '¿Hiciste ejercicio hace poco?', text: '¿Hiciste ejercicio o un esfuerzo fuerte en los últimos 15 minutos?' },
 ];
+
+/**
+ * Respuesta hablada: true, false o null si no es clara.
+ * Un "no" solo vale si es toda la respuesta: "no puedo respirar" no significa que no.
+ */
+export function parseAnswer(text) {
+  const t = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z ]/g, ' ').trim().replace(/ +/g, ' ');
+  if (/^(no|negativo|para nada)( (no|senor|senora|gracias))*$/.test(t)) return false;
+  if (/^(si|claro|afirmativo)\b/.test(t) && !/\bno\b/.test(t)) return true;
+  return null;
+}
 
 /** Reglas fijas de orientación. El pulso nunca rebaja una señal de alarma. */
 export function triage(answers, bpm, settings = DEFAULTS) {

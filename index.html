@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Mi pulso</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=2">
 </head>
 <body>
 <header>
@@ -37,6 +37,7 @@
       <div><dt>Metros</dt><dd id="meters">--</dd></div>
       <div><dt>Calorías</dt><dd id="kcal">--</dd></div>
     </dl>
+    <p id="activity-info">Aparecerá cuando el reloj envíe los datos.</p>
   </section>
 
   <section aria-labelledby="sym-title">
@@ -66,6 +67,9 @@
         <label>Avisar si el pulso sube de
           <input name="high" type="number" inputmode="numeric" min="80" max="130"></label>
         <label class="check"><input name="voice" type="checkbox"> Leer las preguntas en voz alta</label>
+        <label class="check"><input name="listen" type="checkbox"> Responder sí o no con la voz</label>
+        <p class="hint">Para entenderte, el iPhone puede enviar el audio a Apple.</p>
+        <label class="check"><input name="watch" type="checkbox"> Mostrar las preguntas en el reloj</label>
         <p id="form-msg" role="status"></p>
         <button>Guardar ajustes</button>
       </form>
@@ -85,12 +89,15 @@
       <button id="yes">Sí</button>
       <button id="no">No</button>
     </div>
+    <p id="voice-state" role="status"></p>
+    <button id="listen" class="plain">Responder por voz</button>
   </div>
   <div id="q-result" hidden>
     <h2 id="r-title" tabindex="-1"></h2>
     <p id="r-text"></p>
     <button id="r-sos" class="danger">Pedir ayuda</button>
   </div>
+  <button id="back" class="plain" hidden>Corregir la respuesta anterior</button>
   <button class="plain" data-close>Cerrar</button>
 </dialog>
 
@@ -106,6 +113,6 @@
   <button class="plain" data-close>Cerrar</button>
 </dialog>
 
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=2"></script>
 </body>
 </html>
